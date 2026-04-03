@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agent Launcher</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f2f5; min-height: 100vh; }
+    
+    /* Header */
+    header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; position: sticky; top: 0; z-index: 100; }
+    header h1 { font-size: 24px; font-weight: 600; }
+    header p { opacity: 0.8; font-size: 14px; margin-top: 4px; }
+    
+    /* Add Agent Form */
+    .add-agent { padding: 16px; background: white; border-bottom: 1px solid #e8e8e8; display: flex; gap: 8px; }
+    .add-agent input { flex: 1; padding: 10px 14px; border: 1px solid #d9d9d9; border-radius: 8px; font-size: 14px; }
+    .add-agent input:focus { outline: none; border-color: #667eea; box-shadow: 0 0 0 2px rgba(102,126,234,0.2); }
+    .add-agent button { padding: 10px 20px; background: #667eea; color: white; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; }
+    .add-agent button:hover { background: #5a6fd6; }
+    
+    /* Agent Cards */
+    .agents { padding: 16px; }
+    .agent-card { background: white; border-radius: 12px; margin-bottom: 16px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .agent-header { padding: 16px; background: #fafafa; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center; }
+    .agent-name { font-weight: 600; font-size: 16px; }
+    .agent-ip { font-size: 12px; color: #999; font-family: monospace; }
+    .agent-delete { background: none; border: none; color: #ff4d4f; cursor: pointer; font-size: 18px; padding: 4px 8px; }
+    
+    /* App Grid */
+    .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; padding: 16px; }
+    .app-card { background: white; border-radius: 12px; padding: 20px; text-align: center; cursor: pointer; transition: all 0.2s; border: 2px solid transparent; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .app-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); border-color: #667eea; }
+    .app-icon { font-size: 32px; margin-bottom: 8px; }
+    .app-title { font-size: 14px; font-weight: 500; }
+    
+    /* App Modal */
+    .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; }
+    .modal.show { display: flex; }
+    .modal-content { flex: 1; background: white; margin: 0; display: flex; flex-direction: column; }
+    .modal-header { padding: 16px; background: #fafafa; border-bottom: 1px solid #e8e8e8; display: flex; justify-content: space-between; align-items: center; }
+    .modal-title { font-weight: 600; font-size: 18px; }
+    .modal-close { background: none; border: none; font-size: 24px; cursor: pointer; color: #666; }
+    .modal iframe { flex: 1; border: none; }
+    
+    /* Loading/Empty */
+    .empty { text-align: center; padding: 40px; color: #999; }
+    .empty-icon { font-size: 48px; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🚀 Agent Launcher</h1>
+    <p>Your unified gateway to all agents</p>
+  </header>
+  
+  <div class="add-agent">
+    <input type="text" id="agentUrl" placeholder="Enter agent URL (e.g., http://100.87.62.75:8765)">
+    <button onclick="addAgent()">Add Agent</button>
+  </div>
+  
+  <div class="agents" id="agents">
+    <div class="empty">
+      <div class="empty-icon">📡</div>
+      <p>No agents added yet.<br>Add an agent above to get started.</p>
+    </div>
+  </div>
+  
+  <!-- App Modal -->
+  <div class="modal" id="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <span class="modal-title" id="modalTitle">App</span>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <iframe id="modalIframe"></iframe>
+    </div>
+  </div>
+
+  <script>
+    // State
+    let agents = JSON.parse(localStorage.getItem('launcher_agents') || '[]');
+
+    // Render
+    function render() {
+      const container = document.getElementById('agents');
+      
+      if (agents.length === 0) {
+        container.innerHTML = `
+          <div class="empty">
+            <div class="empty-icon">📡</div>
+            <p>No agents added yet.<br>Add an agent above to get started.</p>
+          </div>
+        `;
+        return;
+      }
+      
+      container.innerHTML = agents.map((agent, idx) => `
+        <div class="agent-card">
+          <div class="agent-header">
+            <div>
+              <div class="agent-name">${agent.name || 'Agent'}</div>
+              <div class="agent-ip">${agent.url}</div>
+            </div>
+            <button class="agent-delete" onclick="removeAgent(${idx})">×</button>
+          </div>
+          <div class="app-grid" id="apps-${idx}">
+            <div class="empty" style="padding: 20px;">Loading...</div>
+          </div>
+        </div>
+      `).join('');
+      
+      // Load apps for each agent
+      agents.forEach((agent, idx) => loadApps(idx, agent.url));
+    }
+
+    // Load apps from agent
+    async function loadApps(idx, url) {
+      const container = document.getElementById(`apps-${idx}`);
+      
+      try {
+        const res = await fetch(`${url}/manifest`);
+        const manifest = await res.json();
+        
+        container.innerHTML = manifest.apps.map(app => `
+          <div class="app-card" onclick="openApp('${url}', '${app.name}', '${app.title}')">
+            <div class="app-icon">${app.icon}</div>
+            <div class="app-title">${app.title}</div>
+          </div>
+        `).join('');
+      } catch (e) {
+        container.innerHTML = `<div class="empty" style="padding: 20px; color: #ff4d4f;">Failed to connect<br><small>${e.message}</small></div>`;
+      }
+    }
+
+    // Add agent
+    function addAgent() {
+      const url = document.getElementById('agentUrl').value.trim();
+      if (!url) return;
+      
+      // Normalize URL
+      let normalizedUrl = url;
+      if (!normalizedUrl.startsWith('http')) {
+        normalizedUrl = 'http://' + normalizedUrl;
+      }
+      
+      // Remove trailing slash
+      normalizedUrl = normalizedUrl.replace(/\/$/, '');
+      
+      agents.push({ url: normalizedUrl, name: '' });
+      localStorage.setItem('launcher_agents', JSON.stringify(agents));
+      document.getElementById('agentUrl').value = '';
+      render();
+    }
+
+    // Remove agent
+    function removeAgent(idx) {
+      if (confirm('Remove this agent?')) {
+        agents.splice(idx, 1);
+        localStorage.setItem('launcher_agents', JSON.stringify(agents));
+        render();
+      }
+    }
+
+    // Open app
+    function openApp(baseUrl, appName, title) {
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalIframe').src = `${baseUrl}/app/${appName}`;
+      document.getElementById('modal').classList.add('show');
+    }
+
+    // Close modal
+    function closeModal() {
+      document.getElementById('modal').classList.remove('show');
+      document.getElementById('modalIframe').src = '';
+    }
+
+    // Close modal on backdrop click
+    document.getElementById('modal').addEventListener('click', (e) => {
+      if (e.target.id === 'modal') closeModal();
+    });
+
+    // Enter key to add
+    document.getElementById('agentUrl').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') addAgent();
+    });
+
+    // Init
+    render();
+  </script>
+</body>
+</html>

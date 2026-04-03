@@ -1,0 +1,12 @@
+[
+  {
+    "id": 1,
+    "text": "Welcome to Todo App!",
+    "done": false
+  },
+  {
+    "id": 2,
+    "text": "Click to toggle done",
+    "done": true
+  }
+]
